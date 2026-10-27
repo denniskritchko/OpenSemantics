@@ -1,0 +1,30 @@
+[project]
+name = "opensemantics"
+version = "0.1.0"
+description = "Visualizing tokenization and semantic-network walks for humorous sentences"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "transformers",
+  "tiktoken",
+  "vaderSentiment",
+  "networkx",
+  "nltk",
+  "anthropic",
+  "pydantic",
+]
+
+[project.optional-dependencies]
+xai = ["captum", "shap", "bertviz"]
+dev = ["pytest", "ruff", "jupyter", "pandas", "matplotlib"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/opensemantics"]
+
+[tool.ruff]
+line-length = 100
