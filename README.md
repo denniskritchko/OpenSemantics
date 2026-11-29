@@ -55,3 +55,9 @@ Tested on an Apple M4, 17 GB RAM, macOS, Python 3.13: ~39 s per graph after down
 Troubleshooting: a 401/"gated repo" error means the license isn't accepted or `HF_TOKEN` isn't
 loaded; out-of-memory means lower `--max_feature_nodes` (default 7500) or `--batch_size`.
 No GPU or too little RAM: build graphs at <https://www.neuronpedia.org/gemma-2-2b/graph> instead.
+
+### Viewing graphs in OpenSemantics
+`scripts/trace.sh "prompt" slug` wraps step 4. Copy the resulting `~/circuit-tracer/graph_files/*.json`
+into `data/processed/graphs/` (gitignored; files are 40-60 MB), then start the API and web app from
+**Setup** and open <http://localhost:5173>. The view shows the most influential nodes as an
+interactive network (or a layer-by-position layout), with node details in the side panel.
