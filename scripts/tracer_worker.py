@@ -19,6 +19,7 @@ import argparse
 import gc
 import json
 import logging
+import os
 import re
 import statistics
 import threading
@@ -26,18 +27,37 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import circuit_tracer.attribution.attribute_transformerlens as attribute_tl
 import torch
 from circuit_tracer import ReplacementModel, attribute
 from circuit_tracer.utils.create_graph_files import create_graph_files
 from circuit_tracer.utils.hf_utils import load_transcoder_from_hub
 
+REPO_DIR = Path(__file__).resolve().parents[1]
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 TOP_K = 10
 # Used for time estimates until this machine has finished a trace of its own.
 DEFAULT_TIMING = {"total": 120.0, "post": 30.0}
 
 log = logging.getLogger("tracer_worker")
+
+
+def default_device() -> str:
+    """The GPU if there is one: CUDA (NVIDIA), then MPS (Apple silicon); otherwise the CPU."""
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def load_env_file(path: Path) -> None:
+    """Read KEY=value lines (e.g. HF_TOKEN) from the repo's .env; variables already set win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() and not key.lstrip().startswith("#"):
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
 class Tracer:
@@ -189,11 +209,19 @@ class Tracer:
         computation") is created when Phase 4 starts, counts feature nodes, and is closed when it
         ends, so the module's `tqdm` is swapped for a subclass that reports all three here. (Adding a
         handler to circuit-tracer's "attribution" logger instead would switch its logging off: it
-        only logs phases when that logger has no handlers.)
+        only logs phases when that logger has no handlers.) Tested with circuit-tracer 61bb62f; if a
+        later version moves the bar, tracing still works and the web app falls back to estimates.
         """
+        try:
+            import circuit_tracer.attribution.attribute_transformerlens as attribute_tl
+
+            base_tqdm = attribute_tl.tqdm
+        except (ImportError, AttributeError):
+            log.warning("Can't follow this circuit-tracer version's progress; showing time estimates only.")
+            return
         tracer = self
 
-        class CountingTqdm(attribute_tl.tqdm):
+        class CountingTqdm(base_tqdm):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 tracer._set_stage("features")
@@ -270,10 +298,10 @@ def make_handler(tracer: Tracer):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--graph-dir", required=True)
+    parser.add_argument("--graph-dir", default=str(REPO_DIR / "data" / "processed" / "graphs"))
     parser.add_argument("--port", type=int, default=8042)
     parser.add_argument("--transcoder-set", default="gemma")
-    parser.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
+    parser.add_argument("--device", default=default_device())
     parser.add_argument("--dtype", default="bfloat16", choices=["float32", "bfloat16", "float16"])
     parser.add_argument("--offload", default="cpu", choices=["cpu", "disk", "none"])
     parser.add_argument("--batch-size", type=int, default=256)
@@ -283,7 +311,15 @@ def main() -> None:
         args.offload = None
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    load_env_file(REPO_DIR / ".env")
+    if not os.environ.get("HF_TOKEN"):
+        log.warning(
+            "HF_TOKEN isn't set in %s or the environment. Unless you've run `hf auth login`, "
+            "downloading the gated Gemma weights will fail with a 401.",
+            REPO_DIR / ".env",
+        )
     tracer = Tracer(args)
+    log.info("Graphs are saved to %s", tracer.graph_dir)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(tracer))
     # Serve /health while the model loads so the web app can show "loading".
     threading.Thread(target=server.serve_forever, daemon=True).start()

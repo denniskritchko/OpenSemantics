@@ -13,12 +13,17 @@ SLUG="${2:-dallas}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TRACER_DIR="${CIRCUIT_TRACER_DIR:-$HOME/circuit-tracer}"
 
-set -a
-source "$REPO_DIR/.env"
-set +a
+# HF_TOKEN can come from the repo's .env, the environment, or `hf auth login`.
+if [ -f "$REPO_DIR/.env" ]; then
+  set -a
+  source "$REPO_DIR/.env"
+  set +a
+fi
 
 cd "$TRACER_DIR"
 source .venv/bin/activate
+# The GPU if there is one: CUDA (NVIDIA), then MPS (Apple silicon); otherwise the CPU.
+DEVICE="${DEVICE:-$(python -c 'import torch; print("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")')}"
 exec circuit-tracer attribute --prompt "$PROMPT" \
   --transcoder_set gemma --slug "$SLUG" --graph_file_dir ./graph_files \
-  --device mps --dtype bfloat16 --offload cpu --server "${@:3}"
+  --device "$DEVICE" --dtype bfloat16 --offload cpu --server "${@:3}"
