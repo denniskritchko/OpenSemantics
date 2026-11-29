@@ -99,7 +99,9 @@ export function App() {
   const [prompt, setPrompt] = useState("");
   const [target, setTarget] = useState("");
   const [status, setStatus] = useState<TracerStatus | null>(null);
+  const [statusAt, setStatusAt] = useState(Date.now());
   const [job, setJob] = useState<TraceJob | null>(null);
+  const tracing = job !== null;
   const [traceError, setTraceError] = useState<string | null>(null);
   const [comparison, setComparison] = useState<GraphComparison | null>(null);
   const dark = usePrefersDark();
@@ -142,19 +144,25 @@ export function App() {
     window.history.replaceState(null, "", `?${params}`);
   }, [slug, compareSlug]);
 
+  // Poll every second while tracing, so the progress indicator follows the worker closely.
   useEffect(() => {
     let active = true;
+    const update = (s: TracerStatus) => {
+      if (!active) return;
+      setStatus(s);
+      setStatusAt(Date.now());
+    };
     const poll = () =>
       getTracerStatus()
-        .then((s) => active && setStatus(s))
-        .catch(() => active && setStatus({ running: false, ready: false, busy: false }));
+        .then(update)
+        .catch(() => update({ running: false, ready: false, busy: false }));
     poll();
-    const timer = setInterval(poll, 5000);
+    const timer = setInterval(poll, tracing ? 1000 : 5000);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [tracing]);
 
   // Wait for the slider to settle before asking the backend to re-prune.
   useEffect(() => {
@@ -183,14 +191,15 @@ export function App() {
     // original with the new punchline when it differs (instant if that was traced before).
     const retraceBase = compare && (base?.target?.trim() || null) !== punchline;
     const jobs = [
-      ...(retraceBase ? [{ prompt: basePrompt!, label: "Tracing the original joke (1 of 2)…" }] : []),
-      { prompt: prompt.trim(), label: retraceBase ? "Tracing your edit (2 of 2)…" : "Tracing…" },
+      ...(retraceBase ? [{ prompt: basePrompt!, label: "Tracing the original joke (1 of 2)" }] : []),
+      { prompt: prompt.trim(), label: retraceBase ? "Tracing your edit (2 of 2)" : "Tracing your joke" },
     ];
     setTraceError(null);
+    const runStartedAt = Date.now();
     try {
       const slugs: string[] = [];
-      for (const j of jobs) {
-        setJob({ label: j.label, startedAt: Date.now() });
+      for (const [index, j] of jobs.entries()) {
+        setJob({ label: j.label, index, count: jobs.length, startedAt: Date.now(), runStartedAt });
         slugs.push((await traceJoke(j.prompt, punchline)).slug);
       }
       const list = await refreshGraphs();
@@ -304,6 +313,7 @@ export function App() {
           onTargetChange={setTarget}
           basePrompt={basePrompt}
           status={status}
+          statusAt={statusAt}
           job={job}
           error={traceError}
           onTrace={runTrace}

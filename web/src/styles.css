@@ -135,3 +135,20 @@ mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: in
 .link-button { border: 0; padding: 0; background: none; color: var(--accent); cursor: pointer; }
 .headline { margin: 0 0 8px; font-size: 15px; }
 .counterpart { margin: 12px 0 0; padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--surface-2); font-size: 13px; }
+
+/* Tracing progress: spinner + step + bar + time left, so a multi-minute trace never looks frozen. */
+.progress { display: flex; flex-direction: column; gap: 6px; }
+.progress-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.progress .hint { margin: 0; }
+.spinner {
+  width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.bar > div { height: 100%; border-radius: 3px; background: var(--accent); transition: width 1s linear; }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+  .bar > div { transition: none; }
+}

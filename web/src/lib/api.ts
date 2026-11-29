@@ -57,11 +57,25 @@ export interface GraphOptions {
   includeErrors: boolean;
 }
 
+export interface TracerJob {
+  /** "model": running the model (and attribution setup); "features": feature attribution, the
+   *  slow step; "saving": writing the graph files. */
+  stage: "model" | "features" | "saving";
+  /** Feature nodes attributed so far, out of `total`, during the "features" stage. */
+  done: number;
+  total: number;
+  elapsed: number;
+  eta_seconds: number;
+}
+
 export interface TracerStatus {
   running: boolean;
   ready: boolean;
   busy: boolean;
   model?: string;
+  /** How long a new prompt usually takes on this machine (median of recent traces). */
+  typical_seconds?: number;
+  job?: TracerJob | null;
 }
 
 export interface TraceResult {
