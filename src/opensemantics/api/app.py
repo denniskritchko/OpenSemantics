@@ -1,12 +1,20 @@
 """FastAPI app: POST /analyze {joke} -> tokens, sentiment, network, agent walk.
 
-Also serves circuit-tracer attribution graphs from data/processed/graphs/ under /api/graphs.
+Also serves circuit-tracer attribution graphs from data/processed/graphs/ under /api/graphs, and
+builds new ones through the circuit-tracer worker (scripts/tracer_worker.py) via POST /api/trace.
 """
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
 
-from opensemantics.explain import circuits
+from opensemantics.explain import circuits, tracer
 
 app = FastAPI(title="OpenSemantics")
+
+
+class TraceRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=400)
+    # A punchline word to explain; without it the graph explains the model's own top guesses.
+    target: str | None = Field(None, max_length=40)
 
 
 @app.get("/api/graphs")
@@ -25,3 +33,36 @@ def get_graph(
         return circuits.load_graph(slug, max_nodes, max_links, include_errors)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"No graph named {slug!r}")
+
+
+@app.get("/api/compare")
+def compare_graphs(a: str, b: str) -> dict:
+    try:
+        return circuits.compare_graphs(a, b)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"No graph named {str(e)!r}")
+
+
+@app.get("/api/tracer")
+def tracer_status() -> dict:
+    return tracer.status()
+
+
+@app.post("/api/trace")
+def trace(request: TraceRequest) -> dict:
+    # Trailing whitespace changes tokenization, and the model predicts the word after the prompt.
+    prompt = request.prompt.strip()
+    target = (request.target or "").strip() or None
+    if not prompt:
+        raise HTTPException(status_code=422, detail="Enter a joke to trace.")
+    if target and len(target.split()) > 1:
+        raise HTTPException(status_code=422, detail="The punchline target must be a single word.")
+
+    slug = circuits.trace_slug(prompt, target)
+    if circuits.has_graph(slug):
+        return {"slug": slug, "cached": True}
+    try:
+        result = tracer.trace(prompt, slug, target)
+    except tracer.TracerError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    return {"slug": slug, "cached": False, "seconds": result.get("seconds")}

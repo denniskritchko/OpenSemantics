@@ -26,6 +26,11 @@ export interface GraphLink {
   weight: number;
 }
 
+export interface Prediction {
+  token: string;
+  prob: number;
+}
+
 export interface CircuitGraph {
   slug: string;
   prompt: string;
@@ -34,11 +39,16 @@ export interface CircuitGraph {
   total_links: number;
   nodes: GraphNode[];
   links: GraphLink[];
+  /** Punchline token the graph explains (with its leading space), or null for the top guesses. */
+  target: string | null;
+  /** The model's top next-token guesses, recorded for graphs built from the web app. */
+  predictions: Prediction[] | null;
 }
 
 export interface GraphSummary {
   slug: string;
   prompt: string | null;
+  target: string | null;
 }
 
 export interface GraphOptions {
@@ -47,14 +57,58 @@ export interface GraphOptions {
   includeErrors: boolean;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${url}`);
+export interface TracerStatus {
+  running: boolean;
+  ready: boolean;
+  busy: boolean;
+  model?: string;
+}
+
+export interface TraceResult {
+  slug: string;
+  cached: boolean;
+  seconds?: number;
+}
+
+export interface FeatureSummary {
+  key: string;
+  id: string;
+  layer: number;
+  feature: number;
+  token: string;
+  activation: number;
+  influence: number;
+}
+
+export interface ComparisonSide {
+  slug: string;
+  prompt: string;
+  target: string | null;
+  target_prob: number | null;
+}
+
+export interface GraphComparison {
+  a: ComparisonSide;
+  b: ComparisonSide;
+  predictions: { token: string; prob_a: number | null; prob_b: number | null }[];
+  only_a: FeatureSummary[];
+  only_b: FeatureSummary[];
+  changed: { key: string; a: FeatureSummary; b: FeatureSummary }[];
+  shared_count: number;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const detail = body?.detail;
+    throw new Error(typeof detail === "string" ? detail : `${res.status} ${res.statusText}`);
+  }
   return res.json();
 }
 
 export function listGraphs(signal?: AbortSignal): Promise<GraphSummary[]> {
-  return getJson("/api/graphs", signal);
+  return request("/api/graphs", { signal });
 }
 
 export function getGraph(
@@ -67,5 +121,22 @@ export function getGraph(
     max_links: String(maxLinks),
     include_errors: String(includeErrors),
   });
-  return getJson(`/api/graphs/${encodeURIComponent(slug)}?${params}`, signal);
+  return request(`/api/graphs/${encodeURIComponent(slug)}?${params}`, { signal });
+}
+
+export function compareGraphs(a: string, b: string, signal?: AbortSignal): Promise<GraphComparison> {
+  return request(`/api/compare?${new URLSearchParams({ a, b })}`, { signal });
+}
+
+export function getTracerStatus(): Promise<TracerStatus> {
+  return request("/api/tracer");
+}
+
+/** Run circuit-tracer on a prompt. Takes minutes for a new prompt; repeats return at once. */
+export function traceJoke(prompt: string, target: string | null): Promise<TraceResult> {
+  return request("/api/trace", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, target }),
+  });
 }

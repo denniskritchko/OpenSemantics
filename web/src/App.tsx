@@ -1,8 +1,24 @@
 import { useEffect, useState } from "react";
-import { getGraph, listGraphs, type CircuitGraph as Graph, type GraphSummary } from "./lib/api";
+import {
+  compareGraphs,
+  getGraph,
+  getTracerStatus,
+  listGraphs,
+  traceJoke,
+  type CircuitGraph as Graph,
+  type GraphComparison,
+  type GraphSummary,
+  type TracerStatus,
+} from "./lib/api";
+import { counterpart, stripBos, wordDiff, type WordPart } from "./lib/diff";
+import { formatPct, formatToken } from "./lib/format";
 import { CircuitGraph, type Layout } from "./components/CircuitGraph";
+import { ComparePanel } from "./components/ComparePanel";
 import { DetailsPanel } from "./components/DetailsPanel";
 import { Legend } from "./components/Legend";
+import { TracePanel, type TraceJob } from "./components/TracePanel";
+
+type Side = "a" | "b";
 
 function usePrefersDark() {
   const query = "(prefers-color-scheme: dark)";
@@ -16,25 +32,128 @@ function usePrefersDark() {
   return dark;
 }
 
+function useGraph(slug: string | null, maxNodes: number, includeErrors: boolean) {
+  const [graph, setGraph] = useState<Graph | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!slug) {
+      setGraph(null);
+      return;
+    }
+    const controller = new AbortController();
+    getGraph(slug, { maxNodes, maxLinks: maxNodes * 4, includeErrors }, controller.signal)
+      .then((g) => {
+        setGraph(g);
+        setError(null);
+      })
+      .catch((e) => {
+        if (e.name !== "AbortError") setError(`Couldn't load graph "${slug}": ${e.message}`);
+      });
+    return () => controller.abort();
+  }, [slug, maxNodes, includeErrors]);
+  return { graph: graph?.slug === slug ? graph : null, error };
+}
+
+function graphLabel(g: GraphSummary) {
+  const text = stripBos(g.prompt) || g.slug;
+  const short = text.length > 70 ? `…${text.slice(-69)}` : text;
+  return g.target ? `${short} → ${formatToken(g.target)}` : short;
+}
+
+function Words({ parts }: { parts: WordPart[] }) {
+  return (
+    <>
+      {parts.map((p, i) => (
+        <span key={i}>
+          {i > 0 && " "}
+          {p.changed ? <mark>{p.text}</mark> : p.text}
+        </span>
+      ))}
+    </>
+  );
+}
+
+function Explains({ graph }: { graph: Graph }) {
+  const logit = graph.target ? graph.nodes.find((n) => n.kind === "logit" && n.label === graph.target) : undefined;
+  return (
+    <span className="muted">
+      {graph.target
+        ? `explains ${formatToken(graph.target)} (${formatPct(logit?.prob)})`
+        : "explains the top guesses"}
+      {" · "}
+      {graph.nodes.length} of {graph.total_nodes.toLocaleString()} nodes
+    </span>
+  );
+}
+
 export function App() {
   const [graphs, setGraphs] = useState<GraphSummary[] | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
+  const [compareSlug, setCompareSlug] = useState<string | null>(null);
   const [maxNodes, setMaxNodes] = useState(80);
   const [requestedNodes, setRequestedNodes] = useState(maxNodes);
   const [includeErrors, setIncludeErrors] = useState(true);
   const [layout, setLayout] = useState<Layout>("network");
-  const [graph, setGraph] = useState<Graph | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ side: Side; id: string } | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [target, setTarget] = useState("");
+  const [status, setStatus] = useState<TracerStatus | null>(null);
+  const [job, setJob] = useState<TraceJob | null>(null);
+  const [traceError, setTraceError] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<GraphComparison | null>(null);
   const dark = usePrefersDark();
 
+  const a = useGraph(slug, requestedNodes, includeErrors);
+  const b = useGraph(compareSlug, requestedNodes, includeErrors);
+  const comparing = !!compareSlug;
+
+  async function refreshGraphs() {
+    const list = await listGraphs();
+    setGraphs(list);
+    return list;
+  }
+
+  /** Show one graph on its own, and load its joke into the trace form for editing. */
+  function showGraph(next: string | null, list = graphs) {
+    const entry = list?.find((g) => g.slug === next);
+    setSlug(next);
+    setCompareSlug(null);
+    setSelection(null);
+    setPrompt(stripBos(entry?.prompt));
+    setTarget(entry?.target?.trim() ?? "");
+  }
+
+  // The shown graphs live in the URL (?a=slug&b=slug), so a comparison can be bookmarked or demoed.
   useEffect(() => {
-    listGraphs()
+    refreshGraphs()
       .then((list) => {
-        setGraphs(list);
-        setSlug(list[0]?.slug ?? null);
+        const params = new URLSearchParams(window.location.search);
+        const has = (s: string | null) => list.some((g) => g.slug === s);
+        showGraph(has(params.get("a")) ? params.get("a") : list[0]?.slug ?? null, list);
+        if (has(params.get("b"))) setCompareSlug(params.get("b"));
       })
-      .catch(() => setError("Couldn't reach the API. Is uvicorn running on port 8000?"));
+      .catch(() => setListError("Couldn't reach the API. Is uvicorn running on port 8000?"));
+  }, []);
+
+  useEffect(() => {
+    if (!slug) return;
+    const params = new URLSearchParams({ a: slug, ...(compareSlug ? { b: compareSlug } : {}) });
+    window.history.replaceState(null, "", `?${params}`);
+  }, [slug, compareSlug]);
+
+  useEffect(() => {
+    let active = true;
+    const poll = () =>
+      getTracerStatus()
+        .then((s) => active && setStatus(s))
+        .catch(() => active && setStatus({ running: false, ready: false, busy: false }));
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
   // Wait for the slider to settle before asking the backend to re-prune.
@@ -44,19 +163,80 @@ export function App() {
   }, [maxNodes]);
 
   useEffect(() => {
-    if (!slug) return;
+    setComparison(null);
+    if (!slug || !compareSlug) return;
     const controller = new AbortController();
-    getGraph(slug, { maxNodes: requestedNodes, maxLinks: requestedNodes * 4, includeErrors }, controller.signal)
-      .then((g) => {
-        setGraph(g);
-        setError(null);
-        setSelectedId((id) => (id && g.nodes.some((n) => n.id === id) ? id : null));
-      })
+    compareGraphs(slug, compareSlug, controller.signal)
+      .then(setComparison)
       .catch((e) => {
-        if (e.name !== "AbortError") setError(`Couldn't load graph "${slug}": ${e.message}`);
+        if (e.name !== "AbortError") setTraceError(`Couldn't compare the graphs: ${e.message}`);
       });
     return () => controller.abort();
-  }, [slug, requestedNodes, includeErrors]);
+  }, [slug, compareSlug]);
+
+  const base = graphs?.find((g) => g.slug === slug);
+  const basePrompt = base?.prompt ? stripBos(base.prompt) : null;
+
+  async function runTrace(compare: boolean) {
+    const punchline = target.trim() || null;
+    // Circuits are only comparable if both graphs explain the same output, so re-trace the
+    // original with the new punchline when it differs (instant if that was traced before).
+    const retraceBase = compare && (base?.target?.trim() || null) !== punchline;
+    const jobs = [
+      ...(retraceBase ? [{ prompt: basePrompt!, label: "Tracing the original joke (1 of 2)…" }] : []),
+      { prompt: prompt.trim(), label: retraceBase ? "Tracing your edit (2 of 2)…" : "Tracing…" },
+    ];
+    setTraceError(null);
+    try {
+      const slugs: string[] = [];
+      for (const j of jobs) {
+        setJob({ label: j.label, startedAt: Date.now() });
+        slugs.push((await traceJoke(j.prompt, punchline)).slug);
+      }
+      const list = await refreshGraphs();
+      const traced = slugs[slugs.length - 1];
+      if (compare) {
+        setSlug(retraceBase ? slugs[0] : slug);
+        setCompareSlug(traced);
+        setSelection(null);
+      } else {
+        showGraph(traced, list);
+      }
+    } catch (e) {
+      setTraceError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setJob(null);
+    }
+  }
+
+  // Selecting a node in one graph also outlines the same feature/token in the other.
+  const graphOf = (side: Side) => (side === "a" ? a.graph : b.graph);
+  const selectedNode = selection ? graphOf(selection.side)?.nodes.find((n) => n.id === selection.id) : undefined;
+  const otherGraph = selection && comparing ? graphOf(selection.side === "a" ? "b" : "a") : null;
+  const match = selectedNode && otherGraph ? counterpart(selectedNode, otherGraph) : undefined;
+  const selectedIdFor = (side: Side) =>
+    !selectedNode ? null : selection!.side === side ? selectedNode.id : match?.id ?? null;
+  const selectOn = (side: Side) => (id: string | null) => setSelection(id ? { side, id } : null);
+
+  const pane = (side: Side, graph: Graph, words?: WordPart[]) => (
+    <div className="pane" key={side}>
+      <p className="caption">
+        {comparing && <strong>{side === "a" ? "A " : "B "}</strong>}
+        <Words parts={words!} />
+        <br />
+        <Explains graph={graph} />
+      </p>
+      <CircuitGraph
+        graph={graph}
+        layout={layout}
+        dark={dark}
+        selectedId={selectedIdFor(side)}
+        onSelect={selectOn(side)}
+      />
+    </div>
+  );
+
+  const errors = [listError, a.error, b.error].filter(Boolean);
 
   return (
     <div className="app">
@@ -65,19 +245,32 @@ export function App() {
         <div className="controls">
           <label>
             Graph
+            <select value={slug ?? ""} onChange={(e) => showGraph(e.target.value)} disabled={!graphs?.length}>
+              {graphs?.map((g) => (
+                <option key={g.slug} value={g.slug}>
+                  {graphLabel(g)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Compare with
             <select
-              value={slug ?? ""}
+              value={compareSlug ?? ""}
               onChange={(e) => {
-                setSlug(e.target.value);
-                setSelectedId(null);
+                setCompareSlug(e.target.value || null);
+                setSelection(null);
               }}
               disabled={!graphs?.length}
             >
-              {graphs?.map((g) => (
-                <option key={g.slug} value={g.slug}>
-                  {g.slug}
-                </option>
-              ))}
+              <option value="">Nothing</option>
+              {graphs
+                ?.filter((g) => g.slug !== slug)
+                .map((g) => (
+                  <option key={g.slug} value={g.slug}>
+                    {graphLabel(g)}
+                  </option>
+                ))}
             </select>
           </label>
           <label>
@@ -104,37 +297,60 @@ export function App() {
             ))}
           </div>
         </div>
+        <TracePanel
+          prompt={prompt}
+          target={target}
+          onPromptChange={setPrompt}
+          onTargetChange={setTarget}
+          basePrompt={basePrompt}
+          status={status}
+          job={job}
+          error={traceError}
+          onTrace={runTrace}
+        />
         <Legend dark={dark} />
       </header>
 
-      {error && <p className="message error">{error}</p>}
-      {graphs?.length === 0 && (
-        <p className="message">
-          No graphs in <code>data/processed/graphs/</code> yet. Generate one with <code>scripts/trace.sh</code>.
+      {errors.map((e) => (
+        <p key={e} className="message error">
+          {e}
         </p>
+      ))}
+      {graphs?.length === 0 && (
+        <p className="message">No graphs yet. Type a joke above and press Trace only.</p>
       )}
 
-      {graph && (
-        <>
-          <p className="prompt">
-            {graph.prompt.replace(/^<bos>/, "")}
-            <span className="muted">
-              {" "}
-              · showing {graph.nodes.length} of {graph.total_nodes.toLocaleString()} nodes,{" "}
-              {graph.links.length} of {graph.total_links.toLocaleString()} edges
-            </span>
-          </p>
-          <main>
-            <CircuitGraph
-              graph={graph}
-              layout={layout}
-              dark={dark}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
+      {comparing && a.graph && b.graph ? (
+        <main className="compare">
+          {(() => {
+            const diff = wordDiff(stripBos(a.graph.prompt), stripBos(b.graph.prompt));
+            return [pane("a", a.graph, diff.a), pane("b", b.graph, diff.b)];
+          })()}
+          {selectedNode && selection ? (
+            <DetailsPanel
+              graph={graphOf(selection.side)!}
+              selectedId={selectedNode.id}
+              onSelect={selectOn(selection.side)}
+              counterpart={{ node: match, name: selection.side === "a" ? "B" : "A" }}
             />
-            <DetailsPanel graph={graph} selectedId={selectedId} onSelect={setSelectedId} />
+          ) : comparison ? (
+            <ComparePanel
+              comparison={comparison}
+              graphA={a.graph}
+              graphB={b.graph}
+              onSelect={(side, id) => setSelection({ side, id })}
+            />
+          ) : (
+            <aside className="details hint">Comparing…</aside>
+          )}
+        </main>
+      ) : (
+        a.graph && (
+          <main>
+            {pane("a", a.graph, wordDiff(stripBos(a.graph.prompt), stripBos(a.graph.prompt)).a)}
+            <DetailsPanel graph={a.graph} selectedId={selectedIdFor("a")} onSelect={selectOn("a")} />
           </main>
-        </>
+        )
       )}
     </div>
   );

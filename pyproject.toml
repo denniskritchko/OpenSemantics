@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 xai = ["captum", "shap", "bertviz"]
-dev = ["pytest", "ruff", "jupyter", "pandas", "matplotlib"]
+dev = ["pytest", "httpx", "ruff", "jupyter", "pandas", "matplotlib"]
 
 [build-system]
 requires = ["hatchling"]

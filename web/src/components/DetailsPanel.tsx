@@ -1,12 +1,14 @@
 // Side panel: details and strongest connections of the selected node, or a table of the most
 // influential nodes when nothing is selected (a non-visual way to read the graph).
 import type { CircuitGraph, GraphLink, GraphNode } from "../lib/api";
-import { formatToken } from "../lib/format";
+import { formatPct, formatToken } from "../lib/format";
 
 interface Props {
   graph: CircuitGraph;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** In compare mode: the matching node in the other graph, and what to call that graph. */
+  counterpart?: { node: GraphNode | undefined; name: string };
 }
 
 const KIND_NAMES = { token: "Input token", feature: "Feature", error: "Error node", logit: "Output" };
@@ -16,7 +18,7 @@ function nodeName(n: GraphNode) {
   return n.kind === "token" || n.kind === "logit" ? formatToken(n.label) : n.label;
 }
 
-export function DetailsPanel({ graph, selectedId, onSelect }: Props) {
+export function DetailsPanel({ graph, selectedId, onSelect, counterpart }: Props) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const node = selectedId ? byId.get(selectedId) : undefined;
 
@@ -82,10 +84,22 @@ export function DetailsPanel({ graph, selectedId, onSelect }: Props) {
         {node.prob != null && (
           <>
             <dt>Probability</dt>
-            <dd>{(node.prob * 100).toFixed(1)}%</dd>
+            <dd>{formatPct(node.prob)}</dd>
           </>
         )}
       </dl>
+      {counterpart && node.kind !== "error" && (
+        <p className="counterpart">
+          In {counterpart.name}:{" "}
+          {!counterpart.node
+            ? "not among the nodes drawn (inactive, pruned, or hidden by the node limit)."
+            : counterpart.node.prob != null
+              ? `probability ${formatPct(counterpart.node.prob)}.`
+              : counterpart.node.activation != null
+                ? `activation ${counterpart.node.activation.toFixed(2)} at ${formatToken(counterpart.node.token)}.`
+                : "present (outlined)."}
+        </p>
+      )}
       <EdgeList title="Driven by" links={incoming} end="source" byId={byId} onSelect={onSelect} />
       <EdgeList title="Drives" links={outgoing} end="target" byId={byId} onSelect={onSelect} />
     </aside>

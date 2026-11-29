@@ -56,8 +56,23 @@ Troubleshooting: a 401/"gated repo" error means the license isn't accepted or `H
 loaded; out-of-memory means lower `--max_feature_nodes` (default 7500) or `--batch_size`.
 No GPU or too little RAM: build graphs at <https://www.neuronpedia.org/gemma-2-2b/graph> instead.
 
-### Viewing graphs in OpenSemantics
-`scripts/trace.sh "prompt" slug` wraps step 4. Copy the resulting `~/circuit-tracer/graph_files/*.json`
-into `data/processed/graphs/` (gitignored; files are 40-60 MB), then start the API and web app from
-**Setup** and open <http://localhost:5173>. The view shows the most influential nodes as an
-interactive network (or a layer-by-position layout), with node details in the side panel.
+### Tracing jokes from the web app
+After steps 1-3, run three processes from the repo root:
+
+    scripts/tracer_worker.sh                                   # loads Gemma once (~1-2 min, ~10 GB)
+    source .venv/bin/activate && uvicorn opensemantics.api.app:app --reload
+    cd web && npm run dev                                      # http://localhost:5173
+
+Type a joke cut off right before the punchline, optionally name the punchline word, and press
+**Trace only**. To see how wording changes the circuit, pick a graph, edit a word or two, and press
+**Trace & compare**: the original and edited graphs appear side by side, with the change in the
+punchline's probability, the model's top guesses, and the features unique to each version.
+
+- A new prompt takes ~2 minutes on an M-series Mac (more if the machine is swapping); repeats are instant.
+- With a punchline word, the graph explains only that token. circuit-tracer prunes each output's
+  circuit in proportion to its probability, so an unlikely punchline traced alongside the model's top
+  guesses would mostly be pruned away. The word must be a single token for Gemma.
+- Graphs are saved in `data/processed/graphs/` (gitignored; 40-90 MB each). The URL keeps the
+  graphs shown (`?a=<slug>&b=<slug>`), which is handy for demos.
+- `scripts/trace.sh "prompt" slug` still runs the CLI on its own; copy its
+  `~/circuit-tracer/graph_files/*.json` into `data/processed/graphs/` to view them in the app.

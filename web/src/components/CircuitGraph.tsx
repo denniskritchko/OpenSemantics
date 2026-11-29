@@ -1,10 +1,10 @@
 // Interactive D3 view of a circuit-tracer attribution graph.
 // "network" lets edges pull related nodes together; "layered" pins nodes to (prompt position, layer)
 // like circuit-tracer's own viewer (https://github.com/safety-research/circuit-tracer).
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as d3 from "d3";
 import type { CircuitGraph as Graph, GraphNode, NodeKind } from "../lib/api";
-import { formatToken } from "../lib/format";
+import { formatPct, formatToken } from "../lib/format";
 
 export type Layout = "network" | "layered";
 
@@ -34,6 +34,7 @@ export function layerRamp(dark: boolean): (t: number) => string {
 }
 
 const PAD = 48;
+let instances = 0;
 const idOf = (end: string | number | SimNode) => (typeof end === "object" ? end.id : String(end));
 
 export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Props) {
@@ -45,6 +46,8 @@ export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Prop
   const focusRef = useRef<(id: string | null) => void>(() => {});
   const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+  // Marker ids must be unique per page, and compare mode draws two graphs.
+  const [markerPrefix] = useState(() => `circuit${instances++}`);
   onSelectRef.current = onSelect;
 
   useEffect(() => {
@@ -103,7 +106,7 @@ export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Prop
     for (const sign of ["pos", "neg"]) {
       defs
         .append("marker")
-        .attr("id", `arrow-${sign}`)
+        .attr("id", `${markerPrefix}-arrow-${sign}`)
         .attr("viewBox", "0 0 10 10")
         .attr("refX", 9)
         .attr("refY", 5)
@@ -145,7 +148,7 @@ export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Prop
       .style("stroke", (l) => (l.weight >= 0 ? "var(--edge-pos)" : "var(--edge-neg)"))
       .attr("stroke-width", (l) => strokeWidth(Math.abs(l.weight)))
       .attr("stroke-opacity", (l) => strokeOpacity(Math.abs(l.weight)))
-      .attr("marker-end", (l) => `url(#arrow-${l.weight >= 0 ? "pos" : "neg"})`);
+      .attr("marker-end", (l) => `url(#${markerPrefix}-arrow-${l.weight >= 0 ? "pos" : "neg"})`);
 
     const nodeSel = root
       .append("g")
@@ -166,7 +169,7 @@ export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Prop
       .attr("text-anchor", "middle")
       .attr("dy", (n) => (n.kind === "token" ? radius(n) + 14 : -(radius(n) + 6)))
       .text((n) =>
-        n.kind === "logit" ? `${formatToken(n.label)} ${Math.round((n.prob ?? 0) * 100)}%` : formatToken(n.label),
+        n.kind === "logit" ? `${formatToken(n.label)} ${formatPct(n.prob)}` : formatToken(n.label),
       );
 
     function focus(id: string | null) {
@@ -185,7 +188,7 @@ export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Prop
         n.kind === "token" ? `Input token, position ${n.ctx}` : `${n.kind}, layer ${n.layer}`,
         n.kind === "token" ? "" : `at ${formatToken(n.token)} (position ${n.ctx})`,
         n.activation != null ? `activation ${n.activation.toFixed(2)}` : "",
-        n.prob != null ? `probability ${(n.prob * 100).toFixed(1)}%` : "",
+        n.prob != null ? `probability ${formatPct(n.prob)}` : "",
       ].filter(Boolean);
       tip.replaceChildren(
         ...lines.map((text, i) => {
