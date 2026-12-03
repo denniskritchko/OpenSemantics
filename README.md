@@ -182,6 +182,40 @@ Its graphs go to `~/circuit-tracer/graph_files/`. Copy the `.json` files into
 `data/processed/graphs/` to view them in OpenSemantics too. Pick prompts with a clear next word: a
 graph explains one next-token prediction.
 
+## Pun dataset
+`data/labeled/semeval2017_last_word_puns.csv` holds the 200 puns the project studies: the first 200
+puns in [SemEval-2017 Task 7](https://alt.qcri.org/semeval2017/task7/) whose pun word is the last
+word. Columns: `text` (the joke up to the pun word), `punchline` (the pun word) and `id` (the
+dataset's id). All 200 are heterographic (sound-alike) puns, because the dataset lists those first.
+To rebuild it, or change the count with `--count`:
+
+    python3 scripts/make_pun_csv.py
+
+Rebuilding resets the CSV to those three columns, so re-run the scoring below afterwards.
+
+### Model scores
+`scripts/score_puns.py` adds how strongly each model predicts each punchline, with a plain forward
+pass (no circuit-tracer). The models are Gemma-2-2B (`gemma2`), Qwen3-1.7B (`qwen3`),
+Gemma-3-1B (`gemma3`) and Llama-3.2-1B (`llama`). Each model gets six columns, named
+`<model>_<version>_<value>`:
+
+- `plain` versions score the text on its own. `pun` versions put three example puns first, which
+  tells the model it's reading puns. The exact prompt is saved in `data/labeled/pun_prompt.txt`.
+- `prob` is the probability of the whole punchline word, in percent. `rank` is its rank among the
+  model's possible next tokens (1 = top guess), and `top` is the word the model expected instead.
+
+It runs with circuit-tracer's Python, which has PyTorch. The first time, it downloads Qwen3-1.7B
+(4 GB), Gemma-3-1B (2 GB) and Llama-3.2-1B (2.5 GB). It takes about 10 minutes on an M-series Mac.
+Stop the tracer worker first if you have 16 GB of RAM. Llama is gated like Gemma: accept Meta's
+license at <https://huggingface.co/meta-llama/Llama-3.2-1B> first (approval can take a few hours),
+or leave it out with `--models`.
+
+    ~/circuit-tracer/.venv/bin/python scripts/score_puns.py                          # all four
+    ~/circuit-tracer/.venv/bin/python scripts/score_puns.py --models gemma2 qwen3    # just these
+
+The jokes are from Miller, Hempelmann & Gurevych (2017), "SemEval-2017 Task 7: Detection and
+Interpretation of English Puns", licensed CC BY 4.0 by the UKP Lab, TU Darmstadt.
+
 ## Development
     source .venv/bin/activate
     pytest                          # API and graph tests (no model needed)
