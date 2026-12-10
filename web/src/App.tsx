@@ -15,6 +15,7 @@ import { formatPct, formatToken } from "./lib/format";
 import { CircuitGraph, type Layout } from "./components/CircuitGraph";
 import { ComparePanel } from "./components/ComparePanel";
 import { DetailsPanel } from "./components/DetailsPanel";
+import { ExplainPanel, type ShownGraph } from "./components/ExplainPanel";
 import { Legend } from "./components/Legend";
 import { TracePanel, type TraceJob } from "./components/TracePanel";
 
@@ -317,6 +318,12 @@ export function App() {
           job={job}
           error={traceError}
           onTrace={runTrace}
+        />
+        <ExplainPanel
+          joke={[prompt.trim(), target.trim()].filter(Boolean).join(" ")}
+          graphs={[b.graph, a.graph]
+            .filter((g): g is Graph => !!g)
+            .map((g): ShownGraph => ({ slug: g.slug, prompt: stripBos(g.prompt) }))}
         />
         <Legend dark={dark} />
       </header>

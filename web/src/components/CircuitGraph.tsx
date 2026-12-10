@@ -121,7 +121,10 @@ export function CircuitGraph({ graph, layout, dark, selectedId, onSelect }: Prop
 
     // The svg keeps its zoom state across rebuilds, so the new root group starts from it.
     const root = svg.append("g").attr("transform", d3.zoomTransform(svgRef.current!).toString());
+    // A plain mouse wheel scrolls the page. Ctrl/⌘ + wheel or a trackpad pinch (sent as a ctrl wheel
+    // event) zooms. Dragging still pans.
     const zoom = d3.zoom<SVGSVGElement, unknown>()
+      .filter((e) => (e.type === "wheel" ? e.ctrlKey || e.metaKey : !e.ctrlKey && !e.button))
       .scaleExtent([0.2, 6])
       .on("zoom", (e) => root.attr("transform", e.transform));
     svg
