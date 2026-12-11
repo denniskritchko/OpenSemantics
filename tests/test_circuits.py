@@ -56,6 +56,9 @@ def graph_dir(tmp_path, monkeypatch):
         ],
     )
     monkeypatch.setattr(circuits, "GRAPH_DIR", tmp_path)
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    monkeypatch.setattr(circuits, "EXAMPLE_DIR", examples)
     return tmp_path
 
 
@@ -88,7 +91,37 @@ def two_graphs(graph_dir):
 
 
 def test_list_graphs_without_index(graph_dir):
-    assert circuits.list_graphs() == [{"slug": "tiny", "prompt": None, "target": None}]
+    assert circuits.list_graphs() == [{"slug": "tiny", "prompt": None, "target": None, "example": False}]
+
+
+def test_bundled_examples_are_listed_first_with_their_note(graph_dir):
+    examples = graph_dir / "examples"
+    _write(examples, "example-hi", [_node("E_9_1", "embedding", "E", 1, 0.1), _logit("27_7_1", " there", 0.6)], [])
+    index = {"graphs": [{"slug": "example-hi", "prompt": "<bos>Hi", "target": " there", "note": "Trimmed."}]}
+    (examples / circuits.INDEX_FILE).write_text(json.dumps(index))
+
+    assert circuits.list_graphs() == [
+        {"slug": "example-hi", "prompt": "<bos>Hi", "target": " there", "example": True},
+        {"slug": "tiny", "prompt": None, "target": None, "example": False},
+    ]
+    graph = circuits.load_graph("example-hi")
+    assert (graph["note"], graph["target"]) == ("Trimmed.", " there")
+    assert circuits.load_graph("tiny")["note"] is None
+
+
+def test_locally_traced_graph_wins_over_example_with_same_slug(graph_dir):
+    _write(graph_dir / "examples", "tiny", [_node("E_9_1", "embedding", "E", 1, 0.1)], [])
+    assert len(circuits.load_graph("tiny")["nodes"]) > 1  # the GRAPH_DIR copy
+    assert [g["slug"] for g in circuits.list_graphs()] == ["tiny"]
+
+
+def test_bundled_scarecrow_example_loads():
+    """The committed example (data/examples/graphs) must stay loadable for a fresh clone."""
+    assert circuits.has_graph("example-scarecrow")
+    graph = circuits.load_graph("example-scarecrow", max_nodes=80, max_links=320)
+    assert graph["target"] == " field"
+    assert "modified" in graph["note"]
+    assert any(n["kind"] == "logit" and n["label"] == " field" for n in graph["nodes"])
 
 
 def test_labels_and_kinds(graph_dir):
@@ -145,3 +178,13 @@ def test_trace_slug_is_stable_and_target_sensitive():
     assert circuits.trace_slug("Hi", None) == circuits.trace_slug("Hi", None)
     assert circuits.trace_slug("Hi", None) != circuits.trace_slug("Hi", "there")
     assert circuits.has_graph(circuits.trace_slug("Hi", None)) is False
+
+
+def test_graph_summary_for_claude(two_graphs):
+    from opensemantics.explain import humour
+
+    summary = humour.graph_summary("edited")
+    assert "punchline 'joke' (probability 5.0%)" in summary
+    assert "'there' 50.0%" in summary
+    assert "feature L6/99 (early layer, on 'Hi')" in summary
+    assert "Strongest direct effects on 'joke'" in summary

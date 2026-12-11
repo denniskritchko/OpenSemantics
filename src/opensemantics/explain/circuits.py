@@ -21,6 +21,14 @@ GRAPH_DIR = Path(
         Path(__file__).resolve().parents[3] / "data" / "processed" / "graphs",
     )
 )
+# Small example graphs committed to the repo (scripts/make_example_graph.py), so the viewer works
+# without installing circuit-tracer. A graph traced locally with the same slug takes precedence.
+EXAMPLE_DIR = Path(
+    os.environ.get(
+        "OPENSEMANTICS_EXAMPLE_DIR",
+        Path(__file__).resolve().parents[3] / "data" / "examples" / "graphs",
+    )
+)
 INDEX_FILE = "graph-metadata.json"
 # Most feature/error nodes ever sent to the browser; also the cap on the max_nodes parameter.
 CORE_LIMIT = 600
@@ -41,20 +49,29 @@ def trace_slug(prompt: str, target: str | None) -> str:
 
 
 def has_graph(slug: str) -> bool:
-    return bool(_SLUG_RE.match(slug)) and (GRAPH_DIR / f"{slug}.json").exists()
+    return _find(slug) is not None
 
 
 def list_graphs() -> list[dict]:
-    """Slugs, prompts and punchline targets of every graph in GRAPH_DIR."""
-    index = _index()
-    graphs = [
-        {"slug": slug, "prompt": e.get("prompt"), "target": e.get("target")}
-        for slug, e in index.items()
-        if has_graph(slug)
-    ]
-    for path in sorted(GRAPH_DIR.glob("*.json")):
-        if path.name != INDEX_FILE and path.stem not in index:
-            graphs.append({"slug": path.stem, "prompt": None, "target": None})
+    """Slugs, prompts and punchline targets of every graph: bundled examples first, then GRAPH_DIR."""
+    graphs: list[dict] = []
+    for directory in (EXAMPLE_DIR, GRAPH_DIR):
+        index = _read_index(directory)
+        slugs = [s for s in index if (directory / f"{s}.json").exists()]
+        slugs += [
+            p.stem for p in sorted(directory.glob("*.json"))
+            if p.name != INDEX_FILE and p.stem not in index
+        ]
+        for slug in slugs:
+            if any(g["slug"] == slug for g in graphs) or _find(slug) != directory / f"{slug}.json":
+                continue  # listed once, from the folder it is actually loaded from
+            entry = index.get(slug, {})
+            graphs.append({
+                "slug": slug,
+                "prompt": entry.get("prompt"),
+                "target": entry.get("target"),
+                "example": directory == EXAMPLE_DIR,
+            })
     return graphs
 
 
@@ -97,10 +114,22 @@ def compare_graphs(slug_a: str, slug_b: str, limit: int = 10) -> dict:
     }
 
 
+def _find(slug: str) -> Path | None:
+    """The graph file for a slug: a locally traced graph wins over a bundled example."""
+    if not _SLUG_RE.match(slug):
+        return None
+    for directory in (GRAPH_DIR, EXAMPLE_DIR):
+        path = directory / f"{slug}.json"
+        if path.exists():
+            return path
+    return None
+
+
 def _path(slug: str) -> Path:
-    if not has_graph(slug):
+    path = _find(slug)
+    if path is None:
         raise FileNotFoundError(slug)
-    return GRAPH_DIR / f"{slug}.json"
+    return path
 
 
 def _core_for(slug: str) -> dict:
@@ -108,17 +137,25 @@ def _core_for(slug: str) -> dict:
     return _core(str(path), path.stat().st_mtime_ns)
 
 
-def _index() -> dict[str, dict]:
-    index = GRAPH_DIR / INDEX_FILE
+def _read_index(directory: Path) -> dict[str, dict]:
+    index = directory / INDEX_FILE
     if not index.exists():
         return {}
     return {e["slug"]: e for e in json.loads(index.read_text())["graphs"]}
 
 
+def _index_entry(slug: str) -> dict:
+    path = _find(slug)
+    return _read_index(path.parent).get(slug, {}) if path else {}
+
+
 def _extras(slug: str) -> dict:
-    """Fields the tracer worker adds to circuit-tracer's index entry (absent for CLI graphs)."""
-    entry = _index().get(slug, {})
-    return {"target": entry.get("target"), "predictions": entry.get("predictions")}
+    """Fields the tracer worker adds to circuit-tracer's index entry (absent for CLI graphs).
+
+    `note` is a disclaimer shown with bundled example graphs, which are trimmed copies.
+    """
+    entry = _index_entry(slug)
+    return {"target": entry.get("target"), "predictions": entry.get("predictions"), "note": entry.get("note")}
 
 
 def _summary(slug: str, core: dict) -> dict:

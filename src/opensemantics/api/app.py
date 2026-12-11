@@ -2,11 +2,12 @@
 
 Also serves circuit-tracer attribution graphs from data/processed/graphs/ under /api/graphs, and
 builds new ones through the circuit-tracer worker (scripts/tracer_worker.py) via POST /api/trace.
+POST /api/explain asks Claude for a brief plain-language explanation of a joke and its graph.
 """
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from opensemantics.explain import circuits, tracer
+from opensemantics.explain import circuits, humour, tracer
 
 app = FastAPI(title="OpenSemantics")
 
@@ -15,6 +16,12 @@ class TraceRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=400)
     # A punchline word to explain; without it the graph explains the model's own top guesses.
     target: str | None = Field(None, max_length=40)
+
+
+class ExplainRequest(BaseModel):
+    joke: str = Field(min_length=1, max_length=600)
+    # The joke's attribution graph, if one is on screen; Claude then also describes the network.
+    slug: str | None = Field(None, max_length=100)
 
 
 @app.get("/api/graphs")
@@ -66,3 +73,16 @@ def trace(request: TraceRequest) -> dict:
     except tracer.TracerError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
     return {"slug": slug, "cached": False, "seconds": result.get("seconds")}
+
+
+@app.post("/api/explain")
+def explain_joke(request: ExplainRequest) -> dict:
+    joke = request.joke.strip()
+    if not joke:
+        raise HTTPException(status_code=422, detail="Enter a joke to explain.")
+    if request.slug and not circuits.has_graph(request.slug):
+        raise HTTPException(status_code=404, detail=f"No graph named {request.slug!r}")
+    try:
+        return humour.explain(joke, request.slug)
+    except humour.ExplainError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)

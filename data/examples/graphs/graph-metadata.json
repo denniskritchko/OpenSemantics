@@ -1,0 +1,74 @@
+{
+  "graphs": [
+    {
+      "slug": "example-scarecrow",
+      "scan": "mwhanna/gemma-scope-transcoders",
+      "transcoder_list": [],
+      "prompt_tokens": [
+        "<bos>",
+        "Why",
+        " did",
+        " the",
+        " sca",
+        "recrow",
+        " win",
+        " an",
+        " award",
+        "?",
+        " Because",
+        " he",
+        " was",
+        " outstanding",
+        " in",
+        " his"
+      ],
+      "prompt": "<bos>Why did the scarecrow win an award? Because he was outstanding in his",
+      "node_threshold": 0.8,
+      "schema_version": 1,
+      "target": " field",
+      "predictions": [
+        {
+          "token": " field",
+          "prob": 0.91902
+        },
+        {
+          "token": " class",
+          "prob": 0.04576
+        },
+        {
+          "token": " profession",
+          "prob": 0.00619
+        },
+        {
+          "token": " category",
+          "prob": 0.00201
+        },
+        {
+          "token": " fields",
+          "prob": 0.00138
+        },
+        {
+          "token": " corn",
+          "prob": 0.00101
+        },
+        {
+          "token": " department",
+          "prob": 0.00089
+        },
+        {
+          "token": " discipline",
+          "prob": 0.00089
+        },
+        {
+          "token": " role",
+          "prob": 0.00084
+        },
+        {
+          "token": " work",
+          "prob": 0.00074
+        }
+      ],
+      "note": "Example data, modified to fit in the GitHub repo: this graph is trimmed from the full circuit-tracer output (620,858 links) to the 74,197 links between its 600 most influential nodes, which is all the viewer reads. Every node is kept. Trace the joke yourself with circuit-tracer for the unmodified graph."
+    }
+  ]
+}

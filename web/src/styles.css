@@ -79,6 +79,7 @@ h1 { margin: 0; font-size: 18px; }
 .explain .grow { flex: 1; min-width: 260px; }
 .explain input[type="text"] { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 14px; color: var(--text); }
 .explain .hint { margin: 0; font-size: 12px; }
+.explain .explain-off { padding: 6px 10px; border-radius: 6px; background: var(--surface-2); }
 .explain .trace-buttons button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer; }
 .explain .trace-buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .explain .trace-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -102,6 +103,7 @@ main.compare { grid-template-columns: 1fr 1fr 340px; }
 .pane .graph-wrap { flex: 1; }
 .caption { margin: 0; font-size: 14px; line-height: 1.5; }
 .caption .muted { font-size: 12px; }
+.example-note { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 4px; font-size: 12px; color: var(--text-2); background: var(--surface-2); }
 mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
 @media (max-width: 1100px) {
   main.compare { grid-template-columns: 1fr 1fr; }

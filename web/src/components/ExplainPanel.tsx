@@ -14,11 +14,13 @@ interface Props {
   joke: string;
   /** Graphs on screen; one whose prompt starts the joke is sent along for Claude to read. */
   graphs: ShownGraph[];
+  /** Why explaining is switched off (e.g. the bundled example is shown); null when it works. */
+  unavailable?: string | null;
 }
 
 const squash = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
 
-export function ExplainPanel({ joke, graphs }: Props) {
+export function ExplainPanel({ joke, graphs, unavailable = null }: Props) {
   const [text, setText] = useState(joke);
   const [result, setResult] = useState<{ joke: string; explanation: PunExplanation } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,6 +30,15 @@ export function ExplainPanel({ joke, graphs }: Props) {
   // Follow the joke above (a newly picked graph, or edits there); the box can still be edited.
   useEffect(() => setText(joke), [joke]);
   useEffect(() => () => controller.current?.abort(), []);
+
+  // Switching to a graph where explaining is off hides any earlier explanation.
+  useEffect(() => {
+    if (unavailable) {
+      controller.current?.abort();
+      setResult(null);
+      setError(null);
+    }
+  }, [unavailable]);
 
   // Only a graph of this very joke describes it; edited text gets a text-only explanation.
   const graph = graphs.find((g) => g.prompt && squash(text).startsWith(squash(g.prompt))) ?? null;
@@ -62,12 +73,17 @@ export function ExplainPanel({ joke, graphs }: Props) {
             placeholder="Why did the scarecrow win an award? Because he was outstanding in his field."
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && text.trim() && !loading) explain();
+              if (e.key === "Enter" && text.trim() && !loading && !unavailable) explain();
             }}
           />
         </label>
         <div className="trace-buttons">
-          <button className="primary" disabled={!text.trim() || loading} onClick={explain}>
+          <button
+            className="primary"
+            disabled={!text.trim() || loading || !!unavailable}
+            title={unavailable ?? undefined}
+            onClick={explain}
+          >
             Explain this joke
           </button>
           {result && (
@@ -77,7 +93,8 @@ export function ExplainPanel({ joke, graphs }: Props) {
           )}
         </div>
       </div>
-      {!result && !loading && (
+      {unavailable && <p className="hint explain-off">{unavailable}</p>}
+      {!unavailable && !result && !loading && (
         <p className="hint">
           {graph
             ? "Claude explains the pun and what the graph on screen suggests about how the model got to the punchline."

@@ -55,10 +55,18 @@ function useGraph(slug: string | null, maxNodes: number, includeErrors: boolean)
   return { graph: graph?.slug === slug ? graph : null, error };
 }
 
+// The bundled example (data/examples/graphs) is for viewing without any setup, so the Claude
+// explanation is switched off there; it works on graphs traced locally.
+const EXAMPLE_EXPLAIN_OFF =
+  "Explaining jokes is turned off for this bundled example. For this to work, circuit-tracer needs to be " +
+  "installed and running (see the README setup) and a Claude API key needs to be in your .env file " +
+  "(ANTHROPIC_API_KEY=...). Then trace a joke and explain it.";
+
 function graphLabel(g: GraphSummary) {
   const text = stripBos(g.prompt) || g.slug;
   const short = text.length > 70 ? `…${text.slice(-69)}` : text;
-  return g.target ? `${short} → ${formatToken(g.target)}` : short;
+  const label = g.target ? `${short} → ${formatToken(g.target)}` : short;
+  return g.example ? `Example: ${label}` : label;
 }
 
 function Words({ parts }: { parts: WordPart[] }) {
@@ -235,6 +243,12 @@ export function App() {
         <Words parts={words!} />
         <br />
         <Explains graph={graph} />
+        {graph.note && (
+          <>
+            <br />
+            <span className="example-note">{graph.note}</span>
+          </>
+        )}
       </p>
       <CircuitGraph
         graph={graph}
@@ -320,6 +334,7 @@ export function App() {
           onTrace={runTrace}
         />
         <ExplainPanel
+          unavailable={base?.example ? EXAMPLE_EXPLAIN_OFF : null}
           joke={[prompt.trim(), target.trim()].filter(Boolean).join(" ")}
           graphs={[b.graph, a.graph]
             .filter((g): g is Graph => !!g)

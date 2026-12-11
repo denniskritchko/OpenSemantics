@@ -43,12 +43,16 @@ export interface CircuitGraph {
   target: string | null;
   /** The model's top next-token guesses, recorded for graphs built from the web app. */
   predictions: Prediction[] | null;
+  /** Disclaimer for bundled example graphs, which are trimmed copies of a full trace. */
+  note: string | null;
 }
 
 export interface GraphSummary {
   slug: string;
   prompt: string | null;
   target: string | null;
+  /** Bundled with the repo (data/examples/graphs), so it works without circuit-tracer. */
+  example?: boolean;
 }
 
 export interface GraphOptions {

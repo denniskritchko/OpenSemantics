@@ -1,56 +1,83 @@
 # OpenSemantics
-Visualizing how a language model processes humorous sentences, and evaluating ambiguity using LLMs.
+Visualizing how a language model processes puns.
 
 The web app takes a joke, runs Anthropic's open-source
 [circuit-tracer](https://github.com/safety-research/circuit-tracer) on Gemma-2-2B, and draws the
-resulting attribution graph as an interactive network: which features, at which words, push the model
-toward the punchline. Edit a word or two and trace again to see side by side how the circuit and the
-punchline's probability change.
+resulting attribution graph as an interactive network: which internal features, at which words, push
+the model toward the punchline. Edit a word or two and trace again to compare the two circuits side
+by side. An optional **Explain this joke** button asks Claude for a short plain-language explanation
+of the pun and of what the graph suggests.
 
-Everything runs locally on open weights. You need a free Hugging Face account, but **no** Anthropic
-or other paid API key.
+## CMPT419 - For Prof / TA
+There are two ways to look at the project:
 
-## How it fits together
+| | **A. Quick look** | **B. Full setup** |
+|---|---|---|
+| What you can do | Explore a ready-made graph of one pun in the full viewer | Trace your own jokes, compare edits, and get Claude explanations |
+| What you install | Python and Node packages only | Also circuit-tracer and the Gemma-2-2B model |
+| Accounts and keys | None | Free Hugging Face account; Claude API key for explanations (optional) |
+| Time and space | About 5 minutes, under 1 GB | 30–90 minutes the first time, about 20 GB disk, 16 GB+ RAM |
 
-    web app (React + D3)  ──>  API (FastAPI)  ──>  tracer worker (circuit-tracer + Gemma-2-2B)
-    localhost:5173             localhost:8000      localhost:8042
-                                     │                    │
-                                     └── reads ── data/processed/graphs/ ── writes ──┘
+Both need **Python 3.11+**, **Node.js 18+** (with npm) and **git**, on macOS or Linux. On Windows, see
+[Windows notes](#windows-notes).
 
-The tracer worker runs in **circuit-tracer's own Python environment**, separate from this repo's,
-because it brings PyTorch and the model with it. It keeps Gemma loaded between requests so each new
-joke only pays for the tracing itself.
+### A. Quick look (no circuit-tracer)
+The repo includes one example graph, for *"Why did the scarecrow win an award? Because he was
+outstanding in his"* → **field**, and the app opens on it.
 
-## Requirements
-- **OS:** macOS on Apple silicon (tested) or Linux (should work; an NVIDIA GPU is used automatically).
-  On Windows, use [WSL2](https://learn.microsoft.com/windows/wsl/install); native Windows is untested
-  (see [Windows notes](#windows-notes)).
-- **Python 3.11 or newer** (tested with 3.12 and 3.14), **Node.js 18 or newer** with npm, and git.
-- **Memory:** the tracer worker holds about 10 GB while it runs. 16 GB of RAM is the minimum and 24 GB
-  is comfortable.
-- **Disk:** about 20 GB free. The model and transcoders take about 17 GB in the Hugging Face cache, and
-  the two Python environments about 2 GB.
-- **A Hugging Face account** (free), for access to the gated Gemma model.
+1. Download and install:
 
-## Setup (once per machine)
+       git clone https://github.com/denniskritchko/OpenSemantics.git
+       cd OpenSemantics
+       python3 -m venv .venv
+       source .venv/bin/activate
+       pip install -e .
+       cd web && npm ci && cd ..
 
-### 1. Get access to Gemma-2-2B on Hugging Face
-1. Log in at <https://huggingface.co> and accept the license at <https://huggingface.co/google/gemma-2-2b>.
-   Access is usually granted right away.
-2. Create a token with **Read** access at <https://huggingface.co/settings/tokens>.
+2. Start the API and the web app, in two terminals from the `OpenSemantics` folder:
 
-### 2. Clone OpenSemantics and add your token
+       # terminal 1: the API
+       source .venv/bin/activate
+       uvicorn opensemantics.api.app:app
+
+       # terminal 2: the web app
+       cd web
+       npm run dev
+
+3. Open <http://localhost:5173>.
+
+Things to try: click a node to see its details in the side panel, move the **Nodes** slider, switch
+between **Network** and **Layers**, and toggle **Error nodes**. See [Using the app](#using-the-app)
+for how to read the graph.
+
+Two things are switched off in this mode, and that's expected:
+- **Tracing:** the pill under the joke box says *circuit-tracer: not running*, because tracing new
+  jokes needs option B.
+- **Explain this joke:** greyed out for the example, with a note saying why. It works on jokes you
+  trace with option B and a Claude API key.
+
+**About the example data:** it is modified to fit in the GitHub repo, and the app says so under the
+graph. The full circuit-tracer graph is about 60 MB (2,279 nodes and 620,858 links). The bundled
+copy in `data/examples/graphs/` (5.4 MB) keeps every node, but only the 74,197 links between the 600
+most influential nodes. The viewer never reads more than that, so it draws exactly the same graph.
+
+### B. Full setup (trace your own jokes)
+This runs Gemma-2-2B and circuit-tracer on your machine. The first run downloads about 17 GB.
+
+**1. Get access to Gemma-2-2B.** Log in at <https://huggingface.co>, accept the license at
+<https://huggingface.co/google/gemma-2-2b> (usually granted right away), and create a **Read** token
+at <https://huggingface.co/settings/tokens>.
+
+**2. Download OpenSemantics and add your token:**
 
     git clone https://github.com/denniskritchko/OpenSemantics.git
     cd OpenSemantics
     cp .env.example .env
 
-Open `.env` and replace the placeholder so it reads `HF_TOKEN=hf_...` (no spaces around `=`).
-`.env` is gitignored, so your token stays on your machine. If you've already run `hf auth login`, you
-can skip this file.
+Edit `.env` so it reads `HF_TOKEN=hf_...` (no spaces around `=`). `.env` is gitignored. If you have
+already run `hf auth login`, you can skip this.
 
-### 3. Install circuit-tracer in its own environment
-Clone it next to your home folder, at the version OpenSemantics was tested with:
+**3. Install circuit-tracer** in its own environment, at the version this project was tested with:
 
     git clone https://github.com/safety-research/circuit-tracer.git ~/circuit-tracer
     cd ~/circuit-tracer
@@ -60,77 +87,115 @@ Clone it next to your home folder, at the version OpenSemantics was tested with:
     pip install -e .
     deactivate
 
-If you clone it somewhere else, set `CIRCUIT_TRACER_DIR` to that folder when you start the worker
-(step 1 under [Run the app](#run-the-app)). Newer circuit-tracer versions may work. If one changes
-the internals the worker uses for progress, tracing still works but the progress bar falls back to
-time estimates.
+If you put it somewhere other than `~/circuit-tracer`, set `CIRCUIT_TRACER_DIR` to that folder.
 
-### 4. Install the OpenSemantics API
-From the `OpenSemantics` folder:
+**4. Install the OpenSemantics API and web app** (from the `OpenSemantics` folder):
 
     python3 -m venv .venv
     source .venv/bin/activate
     pip install -e ".[dev]"
+    cd web && npm ci && cd ..
 
-Use `-e` (editable): the API finds `data/processed/graphs/` relative to the source folder. The
-optional `xai` extra (`pip install -e ".[dev,xai]"`) adds Captum, SHAP and BertViz for planned
-attribution comparisons. The app doesn't need them yet, and they pull in several GB.
+**5. Optional: set up Claude for Explain this joke.** It uses Anthropic's paid API, roughly a cent
+per joke. With a [Claude Console](https://platform.claude.com) account (separate from a claude.ai
+subscription), either run `ant auth login`, or create a key at
+<https://platform.claude.com/settings/keys> and add `ANTHROPIC_API_KEY=sk-ant-...` to `.env`.
 
-### 5. Install the web app
+**6. Run it,** in three terminals from the `OpenSemantics` folder:
 
+    # terminal 1: the tracer worker. The first start downloads the model (15–60 minutes);
+    # later starts take 1–2 minutes. Wait for "ready on port 8042".
+    scripts/tracer_worker.sh
+
+    # terminal 2: the API
+    source .venv/bin/activate
+    uvicorn opensemantics.api.app:app --reload
+
+    # terminal 3: the web app
     cd web
-    npm ci
-    cd ..
+    npm run dev
 
-## Run the app
-Use three terminals, all starting in the `OpenSemantics` folder.
-
-1. **Tracer worker.** The first run downloads about 17 GB, which can take 15–60 minutes. After that,
-   loading takes 1–2 minutes. Wait for `ready on port 8042` in the log.
-
-       scripts/tracer_worker.sh
-
-2. **API:**
-
-       source .venv/bin/activate
-       uvicorn opensemantics.api.app:app --reload
-
-3. **Web app:**
-
-       cd web
-       npm run dev
-
-Open <http://localhost:5173>. The pill under the joke box shows **circuit-tracer: ready** once the
-worker has loaded. Stop each process with Ctrl+C. The worker frees its ~10 GB when stopped.
+Open <http://localhost:5173>. When the pill under the joke box says **circuit-tracer: ready**, type a
+joke cut off before its punchline and press **Trace only** (about 2 minutes per new joke). Stop each
+process with Ctrl+C; the worker frees about 10 GB of memory when stopped.
 
 ## Using the app
-- **Trace a joke:** type the joke cut off right before the punchline (for example,
-  `Why did the scarecrow win an award? Because he was outstanding in his`). Optionally type the
-  punchline word (`field`), then press **Trace only**. A new prompt takes 1.5–2.5 minutes on an
-  M-series Mac, and a progress bar shows the current step and the time left. Re-tracing the same
-  prompt is instant.
+**Tracing**
+- **Trace a joke:** type the joke cut off right before the punchline, for example `Why did the
+  scarecrow win an award? Because he was outstanding in his`. Optionally add the punchline word
+  (`field`), then press **Trace only**. A progress bar shows the current step and time left. Tracing
+  the same prompt again is instant.
 - **Punchline word:** with one, the graph explains only that word, even if the model finds it
-  unlikely. Without one, it explains the model's own top guesses. The word must be a single token
-  for Gemma; the app tells you if it isn't. (circuit-tracer prunes each output's circuit in proportion
-  to its probability, so an unlikely punchline traced alongside the model's top guesses would mostly be
-  pruned away.)
-- **Compare:** pick a graph, change a word or two in the joke box, and press **Trace & compare**. The
-  original (A) and your edit (B) appear side by side with the changed words highlighted. The side
-  panel shows the punchline's probability in each version, the model's top guesses, the features found
-  in only one version, and the biggest activation changes. Click a feature to outline the same feature
-  in the other graph.
-- **Reading the graph:**
-  - Gray squares are input words, blue circles are features (darker means a later layer), gray
-    diamonds are unexplained "error" nodes, and aqua triangles are outputs.
-  - Gray edges excite and red edges inhibit; thicker means stronger.
-  - **Layers** switches to a layer-by-position layout. The **Nodes** slider shows more or fewer of the
-    most influential nodes.
-- **Links:** the URL records which graphs are shown (`?a=<slug>&b=<slug>`), so you can bookmark a
-  comparison for a demo.
+  unlikely. Without one, it explains the model's own top guesses. It must be a single Gemma token; the
+  app tells you if it isn't.
+- **Compare:** with a graph shown, change a word or two and press **Trace & compare**. The original
+  (A) and your edit (B) appear side by side with the changed words highlighted. The side panel shows
+  the punchline's probability in each, the top guesses, features found in only one, and the biggest
+  activation changes. Click a feature to outline the same feature in the other graph.
 
-Graphs are saved in `data/processed/graphs/` (40–90 MB each) and are **not** committed to git. Each
-person traces their own. To hand someone a ready-made set, share the whole `data/processed/graphs/`
-folder; it replaces their existing graph list.
+**Reading the graph**
+- Grey squares are input words, blue circles are features (darker means a later layer), grey diamonds
+  are unexplained "error" nodes, and aqua triangles are the model's output predictions.
+- Grey edges excite the node they point to, and red edges inhibit it. Thicker edges are stronger.
+- **Nodes** shows more or fewer of the most influential nodes. **Layers** switches to a
+  layer-by-position layout. Drag to pan; Ctrl/⌘ + scroll or pinch to zoom.
+- The URL records the graphs on screen (`?a=<slug>&b=<slug>`), so you can bookmark a comparison.
+
+**Explain this joke**
+- The box under the joke form holds the whole joke, punchline included. The button asks Claude
+  (`claude-opus-5-5`) for the pun word, whether it's a sound-alike or a double meaning, and why it's
+  funny.
+- If the joke's graph is on screen, Claude also reads a compact summary of it and writes a short
+  "What the network suggests" note. That note is a readable summary, not a measurement: it may
+  contain mistakes, and the LLM's real reasoning could differ from it.
+- Asking about the same joke again is free until the API restarts. Without Claude credentials the
+  widget shows a message instead; everything else still works.
+
+## How it works
+
+    web app (React + D3)  ──>  API (FastAPI)  ──>  tracer worker (circuit-tracer + Gemma-2-2B)
+    localhost:5173             localhost:8000      localhost:8042
+                                     │                    │
+                                     └── reads ── data/processed/graphs/ ── writes ──┘
+
+- The **tracer worker** runs in circuit-tracer's own Python environment, because it brings PyTorch
+  and the model. It keeps Gemma loaded, so each new joke only pays for the tracing.
+- The **API** serves graphs to the web app, trims them to what the browser can draw, compares two
+  graphs, and asks Claude for explanations.
+- **Traced graphs** are saved in `data/processed/graphs/` (40–90 MB each) and are not committed to
+  git. To share a set, copy that whole folder.
+- The **bundled example** lives in `data/examples/graphs/` and is always listed first.
+  `scripts/make_example_graph.py` rebuilds it from a full trace.
+
+## Pun dataset and model scores
+`data/labeled/semeval2017_last_word_puns.csv` holds the 200 puns the project studies: the first 200
+puns in [SemEval-2017 Task 7](https://alt.qcri.org/semeval2017/task7/) whose pun word is the last
+word. All 200 are heterographic (sound-alike) puns, because the dataset lists those first.
+
+- `text` is the joke up to the pun word, `punchline` is the pun word, and `id` is the dataset's id.
+- Rebuild it (or change the count with `--count`) with `python3 scripts/make_pun_csv.py`. This resets
+  the CSV to those three columns, so re-run the scoring afterwards.
+
+`scripts/score_puns.py` adds how strongly four models predict each punchline, with a plain forward
+pass (no circuit-tracer): Gemma-2-2B (`gemma2`), Qwen3-1.7B (`qwen3`), Gemma-3-1B (`gemma3`) and
+Llama-3.2-1B (`llama`). Each model gets six columns named `<model>_<version>_<value>`:
+
+- **Version:** `plain` scores the text on its own. `pun` first shows three example puns, so the model
+  knows it's reading puns. The exact prompt is in `data/labeled/pun_prompt.txt`.
+- **Value:** `prob` is the probability of the whole punchline word, in percent. `rank` is its rank
+  among the model's possible next tokens (1 = top guess). `top` is the word the model expected.
+
+The script runs with circuit-tracer's Python, which has PyTorch, and takes about 10 minutes on an
+M-series Mac. The first run downloads about 8.5 GB of models. Stop the tracer worker first if you
+have 16 GB of RAM. Llama is gated like Gemma: accept Meta's license at
+<https://huggingface.co/meta-llama/Llama-3.2-1B> (approval can take a few hours), or leave it out
+with `--models`.
+
+    ~/circuit-tracer/.venv/bin/python scripts/score_puns.py                          # all four
+    ~/circuit-tracer/.venv/bin/python scripts/score_puns.py --models gemma2 qwen3    # just these
+
+The jokes are from Miller, Hempelmann & Gurevych (2017), "SemEval-2017 Task 7: Detection and
+Interpretation of English Puns", licensed CC BY 4.0 by the UKP Lab, TU Darmstadt.
 
 ## Configuration
 | Setting | Default | What it does |
@@ -139,98 +204,75 @@ folder; it replaces their existing graph list.
 | Worker `--device` | `cuda`, else `mps`, else `cpu` | Where the model runs |
 | Worker `--max-feature-nodes` | `7500` | Fewer is faster but gives sparser graphs |
 | Worker `--batch-size` | `256` | Lower it if you run out of memory |
-| Worker `--port` | `8042` | If you change it, set `OPENSEMANTICS_TRACER_URL` for the API to match |
+| Worker `--port` | `8042` | If you change it, set `OPENSEMANTICS_TRACER_URL` to match |
 | `OPENSEMANTICS_TRACER_URL` | `http://127.0.0.1:8042` | Where the API finds the worker |
-| `OPENSEMANTICS_GRAPH_DIR` | `data/processed/graphs` | Where the API reads graphs |
+| `OPENSEMANTICS_GRAPH_DIR` | `data/processed/graphs` | Where the API reads traced graphs |
+| `OPENSEMANTICS_EXAMPLE_DIR` | `data/examples/graphs` | Bundled example graphs (a traced graph with the same name wins) |
 
 Pass worker flags after the script, for example `scripts/tracer_worker.sh --device cpu`. The web app
 expects the API on port 8000 (see `web/vite.config.ts`).
 
 ## Troubleshooting
-- **The pill says "not running":** start the tracer worker (step 1 under [Run the app](#run-the-app)).
-  It says "loading model…" until Gemma has loaded.
-- **"Couldn't reach the API":** start uvicorn from the `OpenSemantics` folder with its venv active.
-- **401 or "gated repo" in the worker log:** accept the Gemma license and check `HF_TOKEN` in `.env`.
-  The worker warns at startup if it can't find a token.
-- **"No circuit-tracer install found":** redo setup step 3, or set `CIRCUIT_TRACER_DIR`.
-- **Tracing is very slow, or the machine swaps:** close memory-heavy apps. If it's still too slow,
-  restart the worker with `--max-feature-nodes 4000` (faster, with fewer features in each graph).
-- **Out of memory:** restart the worker with `--batch-size 128`, or `--device cpu` (much slower).
+**Starting the app**
+- **"Couldn't reach the API":** start uvicorn from the `OpenSemantics` folder with its virtual
+  environment active.
 - **"Address already in use":** something else is using port 5173, 8000 or 8042. Stop it, or change
-  the port as described under [Configuration](#configuration).
-- **"MPS backend may produce silently incorrect results" (Apple silicon):** this is a TransformerLens
-  warning. Graphs are fine for exploring, but re-trace key results with `--device cpu` before
-  reporting them.
-- **Your machine can't run the model:** you can build Gemma-2-2B graphs in the browser at
+  the port (see [Configuration](#configuration)).
+
+**Tracing**
+- **The pill says "not running":** start the tracer worker (option B, step 6). It says "loading
+  model…" until Gemma has loaded.
+- **401 or "gated repo" in the worker log:** accept the Gemma license and check `HF_TOKEN` in `.env`.
+- **"No circuit-tracer install found":** redo option B, step 3, or set `CIRCUIT_TRACER_DIR`.
+- **Very slow, or the machine swaps:** close memory-heavy apps, or restart the worker with
+  `--max-feature-nodes 4000` (faster, with fewer features per graph).
+- **Out of memory:** restart the worker with `--batch-size 128`, or `--device cpu` (much slower).
+- **"MPS backend may produce silently incorrect results" (Apple silicon):** a TransformerLens warning.
+  Graphs are fine for exploring; re-trace key results with `--device cpu` before reporting them.
+- **Your machine can't run the model:** build Gemma-2-2B graphs in the browser at
   <https://www.neuronpedia.org/gemma-2-2b/graph> instead.
 
+**Explain this joke**
+- **Greyed out:** expected for the bundled example. Trace a joke first (option B).
+- **"No Claude API credentials":** add `ANTHROPIC_API_KEY` to `.env` or run `ant auth login` (option
+  B, step 5).
+
 ### Windows notes
-WSL2 is recommended; follow the Linux steps inside it. Natively in PowerShell (untested):
-activate environments with `.venv\Scripts\Activate.ps1` instead of `source .venv/bin/activate`, copy
-the env file with `copy .env.example .env`, and start the worker directly with circuit-tracer's Python:
+WSL2 is recommended: follow the Linux steps inside it. Natively in PowerShell (untested), activate
+environments with `.venv\Scripts\Activate.ps1` instead of `source .venv/bin/activate`, copy the env
+file with `copy .env.example .env`, and start the worker with circuit-tracer's Python:
 
     & "$HOME\circuit-tracer\.venv\Scripts\python.exe" scripts\tracer_worker.py
 
 ## Optional: circuit-tracer's own viewer
-`scripts/trace.sh` runs the `circuit-tracer` command-line tool for one prompt and opens its original
-viewer at <http://localhost:8041>. It's useful for comparing with our view. (macOS/Linux; it needs the
-worker to be stopped, or enough memory for a second copy of the model.)
+`scripts/trace.sh` runs circuit-tracer's command-line tool for one prompt and opens its original
+viewer at <http://localhost:8041>, which is useful for comparison. Stop the tracer worker first,
+unless you have memory for a second copy of the model. (macOS/Linux.)
 
     scripts/trace.sh "The capital of the state containing Dallas is" dallas
 
 Its graphs go to `~/circuit-tracer/graph_files/`. Copy the `.json` files into
-`data/processed/graphs/` to view them in OpenSemantics too. Pick prompts with a clear next word: a
-graph explains one next-token prediction.
-
-## Pun dataset
-`data/labeled/semeval2017_last_word_puns.csv` holds the 200 puns the project studies: the first 200
-puns in [SemEval-2017 Task 7](https://alt.qcri.org/semeval2017/task7/) whose pun word is the last
-word. Columns: `text` (the joke up to the pun word), `punchline` (the pun word) and `id` (the
-dataset's id). All 200 are heterographic (sound-alike) puns, because the dataset lists those first.
-To rebuild it, or change the count with `--count`:
-
-    python3 scripts/make_pun_csv.py
-
-Rebuilding resets the CSV to those three columns, so re-run the scoring below afterwards.
-
-### Model scores
-`scripts/score_puns.py` adds how strongly each model predicts each punchline, with a plain forward
-pass (no circuit-tracer). The models are Gemma-2-2B (`gemma2`), Qwen3-1.7B (`qwen3`),
-Gemma-3-1B (`gemma3`) and Llama-3.2-1B (`llama`). Each model gets six columns, named
-`<model>_<version>_<value>`:
-
-- `plain` versions score the text on its own. `pun` versions put three example puns first, which
-  tells the model it's reading puns. The exact prompt is saved in `data/labeled/pun_prompt.txt`.
-- `prob` is the probability of the whole punchline word, in percent. `rank` is its rank among the
-  model's possible next tokens (1 = top guess), and `top` is the word the model expected instead.
-
-It runs with circuit-tracer's Python, which has PyTorch. The first time, it downloads Qwen3-1.7B
-(4 GB), Gemma-3-1B (2 GB) and Llama-3.2-1B (2.5 GB). It takes about 10 minutes on an M-series Mac.
-Stop the tracer worker first if you have 16 GB of RAM. Llama is gated like Gemma: accept Meta's
-license at <https://huggingface.co/meta-llama/Llama-3.2-1B> first (approval can take a few hours),
-or leave it out with `--models`.
-
-    ~/circuit-tracer/.venv/bin/python scripts/score_puns.py                          # all four
-    ~/circuit-tracer/.venv/bin/python scripts/score_puns.py --models gemma2 qwen3    # just these
-
-The jokes are from Miller, Hempelmann & Gurevych (2017), "SemEval-2017 Task 7: Detection and
-Interpretation of English Puns", licensed CC BY 4.0 by the UKP Lab, TU Darmstadt.
+`data/processed/graphs/` to view them in OpenSemantics too.
 
 ## Development
+
     source .venv/bin/activate
     pytest                          # API and graph tests (no model needed)
     ruff check src tests scripts    # lint
     cd web && npm run build         # type-check and build the frontend
 
+The optional `xai` extra (`pip install -e ".[dev,xai]"`) adds Captum, SHAP and BertViz for planned
+attribution comparisons. The app doesn't need them, and they pull in several GB.
+
 ## Project layout
 | Path | Purpose |
 |---|---|
-| `src/opensemantics/` | Python backend: API (`api/`), graph loading and comparison (`explain/circuits.py`), worker client (`explain/tracer.py`); tokenization, sentiment (VADER), semantic network and agent are planned |
-| `scripts/` | `tracer_worker.py`/`.sh` (the tracer worker), `trace.sh` (circuit-tracer CLI wrapper) |
+| `src/opensemantics/` | Python backend: the API (`api/`), graph loading and comparison (`explain/circuits.py`), the worker client (`explain/tracer.py`) and Claude explanations (`explain/humour.py`) |
+| `scripts/` | The tracer worker (`tracer_worker.py`/`.sh`), circuit-tracer's CLI (`trace.sh`), the example-graph builder (`make_example_graph.py`), and the pun dataset scripts (`make_pun_csv.py`, `score_puns.py`) |
 | `web/` | React + D3 frontend |
-| `data/` | `raw/` jokes, `labeled/` small gold subset, `processed/` derived data including `graphs/` (raw/processed gitignored) |
+| `data/` | `examples/graphs/` the bundled example, `labeled/` the pun dataset, `processed/graphs/` traced graphs (gitignored), `raw/` downloads (gitignored) |
 | `tests/` | pytest suite |
 | `experiments/`, `notebooks/` | Evaluation runs and exploration |
-| `paper/` | LaTeX writeup and figures |
-| `references/` | `references.bib` + `NOTES.md` (why each paper matters) |
+| `paper/` | LaTeX write-up and figures |
+| `references/` | `references.bib` and `NOTES.md` (why each paper matters) |
 | `docs/` | Proposal and design notes |
