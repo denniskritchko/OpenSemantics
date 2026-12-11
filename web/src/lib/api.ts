@@ -146,6 +146,33 @@ export function getTracerStatus(): Promise<TracerStatus> {
   return request("/api/tracer");
 }
 
+export interface PunExplanation {
+  /** The word or phrase the pun hinges on; empty if Claude found no pun. */
+  pun_word: string;
+  kind: "sound-alike" | "double meaning" | "other wordplay" | "not a pun";
+  /** The readings the pun plays on. */
+  meanings: string[];
+  /** Why it's funny. */
+  explanation: string;
+  /** What the attribution graph suggests about how the model reached the punchline; "" without one. */
+  network: string;
+  /** The Claude model that answered. */
+  model: string;
+  /** The graph Claude read, or null. */
+  used_graph: string | null;
+}
+
+/** Ask Claude (through the API) to explain a joke and, given its graph's slug, the network too.
+ *  Takes a few seconds; repeats are cached. */
+export function explainJoke(joke: string, slug: string | null, signal?: AbortSignal): Promise<PunExplanation> {
+  return request("/api/explain", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ joke, slug }),
+    signal,
+  });
+}
+
 /** Run circuit-tracer on a prompt. Takes minutes for a new prompt; repeats return at once. */
 export function traceJoke(prompt: string, target: string | null): Promise<TraceResult> {
   return request("/api/trace", {

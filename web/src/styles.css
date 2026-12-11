@@ -37,7 +37,8 @@ body { margin: 0; background: var(--surface); color: var(--text); font-size: 14p
 button, select, input, textarea { font: inherit; color: inherit; }
 code { font-size: 0.9em; }
 
-.app { display: flex; flex-direction: column; height: 100vh; padding: 12px 16px; gap: 8px; }
+/* The page scrolls when the panels above grow; the graph keeps a steady height instead of shrinking. */
+.app { display: flex; flex-direction: column; min-height: 100vh; padding: 12px 16px; gap: 8px; }
 header { display: flex; flex-direction: column; gap: 8px; }
 h1 { margin: 0; font-size: 18px; }
 .muted, .hint { color: var(--text-2); }
@@ -71,6 +72,21 @@ h1 { margin: 0; font-size: 18px; }
 .trace input[type="text"] { width: 160px; }
 .trace .hint { margin: 0; font-size: 12px; }
 .trace-buttons { display: flex; gap: 8px; }
+
+/* "Why is it funny?": shares the trace panel's form styles. */
+.explain { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.explain label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+.explain .grow { flex: 1; min-width: 260px; }
+.explain input[type="text"] { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 14px; color: var(--text); }
+.explain .hint { margin: 0; font-size: 12px; }
+.explain .trace-buttons button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.explain .trace-buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.explain .trace-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
+.explanation { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-left: 3px solid var(--node-logit); background: var(--surface); border-radius: 0 6px 6px 0; }
+.explanation p { margin: 0; line-height: 1.5; }
+.explain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.explain-head .pill::before { content: none; }
+.explanation h3 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .trace-buttons button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer; }
 .trace-buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .trace-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -80,7 +96,7 @@ h1 { margin: 0; font-size: 18px; }
 .pill.busy::before { color: var(--accent); }
 .pill.off::before { color: var(--edge-neg); }
 
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 320px; gap: 12px; }
+main { flex: none; height: max(480px, 80vh); display: grid; grid-template-columns: 1fr 320px; grid-template-rows: minmax(0, 1fr); gap: 12px; }
 main.compare { grid-template-columns: 1fr 1fr 340px; }
 .pane { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
 .pane .graph-wrap { flex: 1; }
@@ -92,8 +108,7 @@ mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: in
   main.compare .details { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
-  .app { height: auto; }
-  main, main.compare { grid-template-columns: 1fr; }
+  main, main.compare { height: auto; grid-template-columns: 1fr; grid-template-rows: none; }
   .graph-wrap { height: 70vh; }
 }
 

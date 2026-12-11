@@ -37,7 +37,7 @@ export function Legend({ dark }: { dark: boolean }) {
       <span className="legend-item">
         <span className="edge-key neg" aria-hidden /> inhibits
       </span>
-      <span className="legend-item muted">Size = activation or probability · Edge width = strength</span>
+      <span className="legend-item muted">Size = activation or probability · Edge width = strength · Drag to pan, Ctrl/⌘ + scroll or pinch to zoom</span>
     </div>
   );
 }
